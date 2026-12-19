@@ -1,0 +1,106 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Models\Hashtag;
+use App\Models\Post;
+use App\Services\Jetstream\HashtagFilter;
+use App\Services\Jetstream\PostIngestor;
+
+function ingest(array $event): bool
+{
+    return new PostIngestor(HashtagFilter::fromDatabase())->ingest($event);
+}
+
+beforeEach(function (): void {
+    $this->laravel = Hashtag::factory()->create(['tag' => 'laravel']);
+    $this->php = Hashtag::factory()->create(['tag' => 'php']);
+    Hashtag::factory()->blocked()->create(['tag' => 'spam']);
+});
+
+it('stores a post matching any followed tag and records which tags matched', function (): void {
+    expect(ingest(jetstreamPost(['Laravel'], did: 'did:plc:ann', rkey: '3kabc')))->toBeTrue();
+
+    $post = Post::query()->sole();
+
+    expect($post->uri)->toBe('at://did:plc:ann/app.bsky.feed.post/3kabc')
+        ->and($post->author_did)->toBe('did:plc:ann')
+        ->and($post->author)->not->toBeNull()
+        ->and($post->hashtags->pluck('tag')->all())->toBe(['laravel']);
+});
+
+it('records every followed tag a post matches', function (): void {
+    ingest(jetstreamPost(['laravel', 'PHP', 'other']));
+
+    expect(Post::query()->sole()->hashtags->pluck('tag')->sort()->values()->all())->toBe(['laravel', 'php']);
+});
+
+it('matches tags from the record tags field', function (): void {
+    expect(ingest(jetstreamPost(record: ['tags' => ['#php']])))->toBeTrue();
+});
+
+it('ignores posts without a followed tag', function (): void {
+    expect(ingest(jetstreamPost(['rust'])))->toBeFalse()
+        ->and(Post::query()->count())->toBe(0);
+});
+
+it('rejects posts with a blocked tag even when a followed tag matches', function (array $event): void {
+    expect(ingest($event))->toBeFalse()
+        ->and(Post::query()->count())->toBe(0);
+})->with([
+    'facet' => fn (): array => jetstreamPost(['laravel', 'SPAM']),
+    'tags field' => fn (): array => jetstreamPost(['laravel'], record: ['tags' => ['spam']]),
+]);
+
+it('ignores inactive tags', function (): void {
+    Hashtag::factory()->inactive()->create(['tag' => 'go']);
+    Hashtag::factory()->blocked()->inactive()->create(['tag' => 'meh']);
+
+    expect(ingest(jetstreamPost(['go'])))->toBeFalse()
+        ->and(ingest(jetstreamPost(['laravel', 'meh'])))->toBeTrue();
+});
+
+it('skips replies', function (): void {
+    $reply = ['reply' => ['root' => ['uri' => 'at://x', 'cid' => 'c'], 'parent' => ['uri' => 'at://x', 'cid' => 'c']]];
+
+    expect(ingest(jetstreamPost(['laravel'], record: $reply)))->toBeFalse();
+});
+
+it('ignores delete and update commits and non-commit events', function (): void {
+    Post::factory()->create(['uri' => 'at://did:plc:author/app.bsky.feed.post/3kgone']);
+
+    expect(ingest(jetstreamPost(['laravel'], rkey: '3kgone', operation: 'delete')))->toBeFalse()
+        ->and(ingest(jetstreamPost(['laravel'], operation: 'update')))->toBeFalse()
+        ->and(ingest(['did' => 'did:plc:x', 'time_us' => 1, 'kind' => 'identity', 'identity' => []]))->toBeFalse()
+        ->and(Post::query()->count())->toBe(1);
+});
+
+it('does not store the same post twice', function (): void {
+    $event = jetstreamPost(['laravel']);
+
+    expect(ingest($event))->toBeTrue()
+        ->and(ingest($event))->toBeFalse()
+        ->and(Post::query()->count())->toBe(1);
+});
+
+it('stores image blobs, including those inside record-with-media embeds', function (): void {
+    $image = ['$type' => 'app.bsky.embed.images', 'images' => [
+        ['alt' => 'A cat', 'image' => ['$type' => 'blob', 'ref' => ['$link' => 'bafycat'], 'mimeType' => 'image/jpeg', 'size' => 1]],
+    ]];
+
+    ingest(jetstreamPost(['laravel'], record: ['embed' => $image], rkey: 'a'));
+    ingest(jetstreamPost(['laravel'], record: ['embed' => ['$type' => 'app.bsky.embed.recordWithMedia', 'media' => $image]], rkey: 'b'));
+
+    expect(Post::query()->pluck('images')->all())->toBe([
+        [['cid' => 'bafycat', 'alt' => 'A cat']],
+        [['cid' => 'bafycat', 'alt' => 'A cat']],
+    ]);
+});
+
+it('never dates a post later than the network saw it', function (): void {
+    $timeUs = 1_797_700_000_000_000;
+
+    ingest(jetstreamPost(['laravel'], record: ['createdAt' => '2099-01-01T00:00:00Z'], timeUs: $timeUs));
+
+    expect(Post::query()->sole()->posted_at->getTimestamp())->toBe(intdiv($timeUs, 1_000_000));
+});

@@ -1,43 +1,56 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Providers;
 
+use App\Services\Jetstream\JetstreamConnection;
+use App\Services\Jetstream\WebSocketJetstreamConnection;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Foundation\DevCommands;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
 
-class AppServiceProvider extends ServiceProvider
+final class AppServiceProvider extends ServiceProvider
 {
-    /**
-     * Register any application services.
-     */
     public function register(): void
     {
-        //
+        $this->app->bind(JetstreamConnection::class, fn (): JetstreamConnection => new WebSocketJetstreamConnection(
+            hosts: array_values(config()->array('services.jetstream.hosts')),
+            timeoutSeconds: config()->integer('services.jetstream.timeout'),
+        ));
     }
 
-    /**
-     * Bootstrap any application services.
-     */
     public function boot(): void
     {
         $this->configureDefaults();
+
+        if ($this->app->runningInConsole()) {
+            DevCommands::artisan('schedule:work', 'scheduler');
+        }
     }
 
     /**
      * Configure default behaviors for production-ready applications.
      */
-    protected function configureDefaults(): void
+    private function configureDefaults(): void
     {
         Date::use(CarbonImmutable::class);
 
-        DB::prohibitDestructiveCommands(
-            app()->isProduction(),
-        );
+        $production = app()->isProduction();
+        DB::prohibitDestructiveCommands($production);
 
-        Password::defaults(fn (): ?Password => app()->isProduction()
+        if (app()->runningUnitTests()) {
+            Http::preventStrayRequests();
+        }
+
+        Model::shouldBeStrict(! $production);
+
+        Password::defaults(static fn (): ?Password => $production
             ? Password::min(12)
                 ->mixedCase()
                 ->letters()

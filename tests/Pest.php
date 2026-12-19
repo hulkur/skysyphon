@@ -1,6 +1,9 @@
 <?php
 
+declare(strict_types=1);
+
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 /*
@@ -29,9 +32,7 @@ pest()->extend(TestCase::class)
 |
 */
 
-expect()->extend('toBeOne', function () {
-    return $this->toBe(1);
-});
+expect()->extend('toBeOne', fn () => $this->toBe(1));
 
 /*
 |--------------------------------------------------------------------------
@@ -44,7 +45,40 @@ expect()->extend('toBeOne', function () {
 |
 */
 
-function something()
-{
-    // ..
+/**
+ * Build a Jetstream commit event for a post.
+ *
+ * @param  list<string>  $facetTags  Tags added as `#tag` facets.
+ * @param  array<string, mixed>  $record  Extra record fields (tags, reply, embed, ...).
+ * @return array<string, mixed>
+ */
+function jetstreamPost(
+    array $facetTags = [],
+    array $record = [],
+    string $did = 'did:plc:author',
+    ?string $rkey = null,
+    ?int $timeUs = null,
+    string $operation = 'create',
+): array {
+    return [
+        'did' => $did,
+        'time_us' => $timeUs ?? 1_797_700_000_000_000,
+        'kind' => 'commit',
+        'commit' => [
+            'rev' => 'rev',
+            'operation' => $operation,
+            'collection' => 'app.bsky.feed.post',
+            'rkey' => $rkey ?? Str::lower(Str::random(13)),
+            'record' => [
+                '$type' => 'app.bsky.feed.post',
+                'createdAt' => '2026-12-19T10:00:00.000Z',
+                'text' => 'Hello '.implode(' ', array_map(fn (string $tag): string => '#'.$tag, $facetTags)),
+                'facets' => array_map(static fn (string $tag): array => [
+                    'index' => ['byteStart' => 0, 'byteEnd' => 1],
+                    'features' => [['$type' => 'app.bsky.richtext.facet#tag', 'tag' => $tag]],
+                ], $facetTags),
+                ...$record,
+            ],
+        ],
+    ];
 }

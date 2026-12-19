@@ -9,13 +9,16 @@
     ],
     "license": "MIT",
     "require": {
-        "php": "^8.3",
+        "php": "^8.5",
+        "ext-mbstring": "*",
         "laravel/framework": "^13.17",
         "laravel/tinker": "^3.0",
         "livewire/blaze": "^1.0",
-        "livewire/livewire": "^4.4.12"
+        "livewire/livewire": "^4.4.12",
+        "phrity/websocket": "^4.1"
     },
     "require-dev": {
+        "driftingly/rector-laravel": "^2.7",
         "fakerphp/faker": "^1.24",
         "larastan/larastan": "^3.9",
         "laravel/boost": "^2.2",
@@ -26,7 +29,13 @@
         "mockery/mockery": "^1.6",
         "nunomaduro/collision": "^8.9.3",
         "pestphp/pest": "^5.4",
-        "pestphp/pest-plugin-laravel": "^5.0"
+        "pestphp/pest-plugin-agent": "^5.0",
+        "pestphp/pest-plugin-laravel": "^5.0",
+        "pestphp/pest-plugin-phpstan": "^5.4",
+        "pestphp/pest-plugin-rector": "^5.1",
+        "pestphp/pest-plugin-type-coverage": "^5.1",
+        "rector/rector": "^2.9",
+        "roave/security-advisories": "dev-latest"
     },
     "autoload": {
         "psr-4": {
@@ -57,14 +66,16 @@
             "pint --parallel"
         ],
         "lint:check": [
-            "pint --parallel --test"
+            "pint --parallel --test",
+            "rector --dry-run"
         ],
         "ci:check": [
             "Composer\\Config::disableProcessTimeout",
             "@test"
         ],
         "types:check": [
-            "phpstan analyse"
+            "phpstan analyse",
+            "pest --type-coverage --min=100"
         ],
         "test": [
             "@php artisan config:clear --ansi",
@@ -78,7 +89,8 @@
         ],
         "post-update-cmd": [
             "@php artisan vendor:publish --tag=laravel-assets --ansi --force",
-            "@php artisan boost:update --ansi"
+            "@php artisan boost:update --ansi",
+            "@update:requirements"
         ],
         "post-root-package-install": [
             "@php -r \"file_exists('.env') || copy('.env.example', '.env');\""
@@ -90,6 +102,10 @@
         ],
         "pre-package-uninstall": [
             "Illuminate\\Foundation\\ComposerScripts::prePackageUninstall"
+        ],
+        "update:requirements": [
+            "composer bump",
+            "npx npm-check-updates -u"
         ]
     },
     "extra": {
@@ -104,6 +120,14 @@
         "allow-plugins": {
             "pestphp/pest-plugin": true,
             "php-http/discovery": true
+        },
+        "policy": {
+            "cooldown": {
+                "period": "1 day",
+                "ignore": [
+                    "roave/security-advisories"
+                ]
+            }
         }
     },
     "minimum-stability": "stable",
