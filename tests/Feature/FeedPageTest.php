@@ -235,3 +235,26 @@ it('ignores unknown accounts from the menu', function (): void {
 
     expect(AccountFilter::query()->count())->toBe(0);
 });
+
+it('opens post images in a keyboard-navigable slider', function (): void {
+    Post::factory()->for(Author::factory()->create(['did' => 'did:plc:pics']))->create([
+        'images' => [['cid' => 'bafyone', 'alt' => 'A cat'], ['cid' => 'bafytwo', 'alt' => '']],
+    ]);
+
+    Livewire::test('pages::feed')
+        ->assertSeeHtml('https://cdn.bsky.app/img/feed_thumbnail/plain/did:plc:pics/bafyone@jpeg')
+        ->assertSeeHtml('aria-roledescription="carousel"')
+        ->assertSeeHtml('aria-label="Open image 1 of 2: A cat"')
+        ->assertSeeHtml('aria-label="Next image"')
+        ->assertSeeHtml('aria-label="Show image 2"')
+        ->assertSeeHtml('feed_fullsize')
+        ->assertSeeHtml('bafytwo@jpeg');
+});
+
+it('leaves out slider controls for a single image', function (): void {
+    Post::factory()->create(['images' => [['cid' => 'bafyone', 'alt' => '']]]);
+
+    Livewire::test('pages::feed')
+        ->assertSeeHtml('aria-roledescription="carousel"')
+        ->assertDontSeeHtml('aria-label="Next image"');
+});

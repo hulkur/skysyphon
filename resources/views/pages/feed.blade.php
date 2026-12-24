@@ -350,13 +350,7 @@ new #[Title('Feed')] class extends Component
                         <div class="mt-1 break-words whitespace-pre-line text-[15px] leading-relaxed">{{ RichText::toHtml($post->text, $post->facets, $this->tagRenderer()) }}</div>
 
                         @if ($post->images)
-                            <div @class(['mt-3 grid gap-2', 'grid-cols-2' => count($post->images) > 1])>
-                                @foreach ($post->imageUrls() as $imageIndex => $image)
-                                    <a wire:key="image-{{ $post->id }}-{{ $imageIndex }}" href="{{ $image['full'] }}" target="_blank" rel="noopener noreferrer">
-                                        <img src="{{ $image['thumb'] }}" alt="{{ $image['alt'] }}" loading="lazy" class="max-h-80 w-full rounded-lg bg-zinc-100 object-cover dark:bg-zinc-800">
-                                    </a>
-                                @endforeach
-                            </div>
+                            @include('partials.image-viewer', ['post' => $post])
                         @endif
 
                         <footer class="mt-3 flex flex-wrap items-center gap-2">
