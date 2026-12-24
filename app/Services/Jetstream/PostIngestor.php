@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\DB;
 use Throwable;
 
 /**
- * Turns a Jetstream event into a stored post when it is a new top-level post matching the hashtag filter.
+ * Turns a Jetstream event into a stored post when it is a new top-level post accepted by the feed filter.
  */
 final readonly class PostIngestor
 {
@@ -21,7 +21,7 @@ final readonly class PostIngestor
 
     private const string TagFeature = 'app.bsky.richtext.facet#tag';
 
-    public function __construct(private HashtagFilter $filter) {}
+    public function __construct(private FeedFilter $filter) {}
 
     /**
      * All hashtags of a post record, from `#tag` facets and the record's `tags` field, normalised and unique.
@@ -94,14 +94,14 @@ final readonly class PostIngestor
             return false;
         }
 
-        $hashtagIds = $this->filter->matchingHashtagIds(self::tagsOf($record));
+        /** @var string $did */
+        $did = $event['did'];
+        $tags = self::tagsOf($record);
 
-        if ($hashtagIds === []) {
+        if (! $this->filter->accepts($did, $tags)) {
             return false;
         }
 
-        /** @var string $did */
-        $did = $event['did'];
         /** @var array{rkey: string} $commit */
         $commit = $event['commit'];
 
@@ -110,7 +110,7 @@ final readonly class PostIngestor
             uri: 'at://'.$did.'/'.self::PostCollection.'/'.$commit['rkey'],
             record: $record,
             eventTime: $this->eventTime($event),
-            hashtagIds: $hashtagIds,
+            hashtagIds: $this->filter->matchingHashtagIds($tags),
         );
     }
 

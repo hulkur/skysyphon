@@ -3,8 +3,9 @@
 declare(strict_types=1);
 
 use App\Actions\RefreshFeed;
-use App\Enums\HashtagType;
+use App\Enums\FilterType;
 use App\Jobs\RefreshFeedJob;
+use App\Models\AccountFilter;
 use App\Models\Author;
 use App\Models\Hashtag;
 use App\Models\Post;
@@ -34,8 +35,8 @@ it('shows the DID for authors not resolved yet', function (): void {
     Livewire::test('pages::feed')->assertSee('did:plc:pending');
 });
 
-it('points to settings when no hashtags exist', function (): void {
-    Livewire::test('pages::feed')->assertSee('Add some in Settings');
+it('points to settings when nothing is followed', function (): void {
+    Livewire::test('pages::feed')->assertSee('Add hashtags or accounts in Settings');
 });
 
 it('dispatches a refresh and reports new posts once it finishes', function (): void {
@@ -176,8 +177,8 @@ it('follows, blocks and moves hashtags from the hover menu', function (): void {
         ->assertSee('#php is now blocked');
 
     expect(Hashtag::query()->pluck('type', 'tag')->all())->toBe([
-        'php' => HashtagType::Block,
-        'rust' => HashtagType::Follow,
+        'php' => FilterType::Block,
+        'rust' => FilterType::Follow,
     ]);
 });
 
@@ -195,4 +196,42 @@ it('rejects invalid hashtags from the menu', function (): void {
         ->assertSee("can't be used as a hashtag filter");
 
     expect(Hashtag::query()->count())->toBe(0);
+});
+
+it('offers a hover menu on author names based on their current list', function (): void {
+    $followed = Author::factory()->create(['did' => 'did:plc:fan']);
+    AccountFilter::factory()->for($followed)->create();
+    Post::factory()->for($followed)->create();
+    Post::factory()->for(Author::factory()->create(['did' => 'did:plc:new']))->create();
+
+    Livewire::test('pages::feed')
+        ->assertSeeHtml('wire:click="followAccount(\'did:plc:new\')"')
+        ->assertSeeHtml('wire:click="blockAccount(\'did:plc:new\')"')
+        ->assertDontSeeHtml('wire:click="followAccount(\'did:plc:fan\')"')
+        ->assertSee('Move to blocked');
+});
+
+it('follows, blocks and moves accounts from the hover menu', function (): void {
+    Author::factory()->create(['did' => 'did:plc:alice', 'display_name' => 'Alice']);
+    Author::factory()->create(['did' => 'did:plc:troll', 'display_name' => 'Troll']);
+
+    Livewire::test('pages::feed')
+        ->call('followAccount', 'did:plc:alice')
+        ->assertSee('Alice is now followed')
+        ->call('blockAccount', 'did:plc:troll')
+        ->assertSee('Troll is now blocked')
+        ->call('blockAccount', 'did:plc:alice');
+
+    expect(AccountFilter::query()->pluck('type', 'author_did')->all())->toBe([
+        'did:plc:alice' => FilterType::Block,
+        'did:plc:troll' => FilterType::Block,
+    ]);
+});
+
+it('ignores unknown accounts from the menu', function (): void {
+    Livewire::test('pages::feed')
+        ->call('followAccount', 'did:plc:ghost')
+        ->assertSee("That account isn't in the feed any more.");
+
+    expect(AccountFilter::query()->count())->toBe(0);
 });

@@ -2,14 +2,16 @@
 
 declare(strict_types=1);
 
+use App\Models\AccountFilter;
+use App\Models\Author;
 use App\Models\Hashtag;
 use App\Models\Post;
-use App\Services\Jetstream\HashtagFilter;
+use App\Services\Jetstream\FeedFilter;
 use App\Services\Jetstream\PostIngestor;
 
 function ingest(array $event): bool
 {
-    return new PostIngestor(HashtagFilter::fromDatabase())->ingest($event);
+    return new PostIngestor(FeedFilter::fromDatabase())->ingest($event);
 }
 
 beforeEach(function (): void {
@@ -103,4 +105,40 @@ it('never dates a post later than the network saw it', function (): void {
     ingest(jetstreamPost(['laravel'], record: ['createdAt' => '2099-01-01T00:00:00Z'], timeUs: $timeUs));
 
     expect(Post::query()->sole()->posted_at->getTimestamp())->toBe(intdiv($timeUs, 1_000_000));
+});
+
+it('stores every top-level post from a followed account, without matched tags', function (): void {
+    AccountFilter::factory()->for(Author::factory()->create(['did' => 'did:plc:fan']))->create();
+
+    expect(ingest(jetstreamPost(['rust'], did: 'did:plc:fan')))->toBeTrue()
+        ->and(Post::query()->sole()->hashtags)->toBeEmpty()
+        ->and(ingest(jetstreamPost(['rust'], did: 'did:plc:other')))->toBeFalse();
+});
+
+it('still records followed tags on posts from followed accounts', function (): void {
+    AccountFilter::factory()->for(Author::factory()->create(['did' => 'did:plc:fan']))->create();
+
+    ingest(jetstreamPost(['php'], did: 'did:plc:fan'));
+
+    expect(Post::query()->sole()->hashtags->pluck('tag')->all())->toBe(['php']);
+});
+
+it('rejects posts from blocked accounts even with a followed tag', function (): void {
+    AccountFilter::factory()->blocked()->for(Author::factory()->create(['did' => 'did:plc:troll']))->create();
+
+    expect(ingest(jetstreamPost(['laravel'], did: 'did:plc:troll')))->toBeFalse();
+});
+
+it('rejects posts from followed accounts that carry a blocked tag', function (): void {
+    AccountFilter::factory()->for(Author::factory()->create(['did' => 'did:plc:fan']))->create();
+
+    expect(ingest(jetstreamPost(['spam'], did: 'did:plc:fan')))->toBeFalse();
+});
+
+it('ignores paused account filters', function (): void {
+    AccountFilter::factory()->inactive()->for(Author::factory()->create(['did' => 'did:plc:fan']))->create();
+    AccountFilter::factory()->blocked()->inactive()->for(Author::factory()->create(['did' => 'did:plc:troll']))->create();
+
+    expect(ingest(jetstreamPost(['rust'], did: 'did:plc:fan')))->toBeFalse()
+        ->and(ingest(jetstreamPost(['laravel'], did: 'did:plc:troll')))->toBeTrue();
 });

@@ -1,8 +1,8 @@
-{{-- Expects: $tag (normalised), $label, $type (?HashtagType), $badge (bool). Rendered inline, so keep it free of meaningful newlines. --}}
+{{-- Expects: $tag (normalised), $label, $type (?FilterType), $badge (bool). Rendered inline, so keep it free of meaningful newlines. --}}
 @php
-    use App\Enums\HashtagType;
-    $isFollowed = $type === HashtagType::Follow;
-    $isBlocked = $type === HashtagType::Block;
+    use App\Enums\FilterType;
+    $isFollowed = $type === FilterType::Follow;
+    $isBlocked = $type === FilterType::Block;
 @endphp
 <span
     x-data="{ open: false, timer: null, show() { clearTimeout(this.timer); this.timer = setTimeout(() => this.open = true, 400) }, hide() { clearTimeout(this.timer); this.timer = setTimeout(() => this.open = false, 150) } }"

@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 use App\Actions\CatchUpJetstream;
+use App\Models\AccountFilter;
+use App\Models\Author;
 use App\Models\Hashtag;
 use App\Models\Post;
 use App\Models\Setting;
@@ -96,7 +98,7 @@ it('reports a gap when the replay starts well after the cursor', function (): vo
     expect(catchUp()->gapSeconds)->toBe(3000);
 });
 
-it('skips the stream and moves the cursor to now when no tags are followed', function (): void {
+it('skips the stream and moves the cursor to now when nothing is followed', function (): void {
     Hashtag::query()->delete();
     Setting::put(Setting::JetstreamCursor, NOW_US - 10_000_000);
     $stream = fakeStream([jetstreamPost(['laravel'], timeUs: NOW_US - 9_000_000)]);
@@ -105,6 +107,15 @@ it('skips the stream and moves the cursor to now when no tags are followed', fun
 
     expect($stream->requestedCursors)->toBe([])
         ->and(Setting::get(Setting::JetstreamCursor))->toBe(NOW_US);
+});
+
+it('replays when only accounts are followed', function (): void {
+    Hashtag::query()->delete();
+    AccountFilter::factory()->for(Author::factory()->create(['did' => 'did:plc:fan']))->create();
+    Setting::put(Setting::JetstreamCursor, NOW_US - 10_000_000);
+    fakeStream([jetstreamPost(did: 'did:plc:fan', timeUs: NOW_US - 9_000_000), jetstreamPost(timeUs: NOW_US)]);
+
+    expect(catchUp()->stored)->toBe(1);
 });
 
 it('does not run while another run holds the lock', function (): void {

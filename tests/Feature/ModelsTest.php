@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-use App\Enums\HashtagType;
+use App\Enums\FilterType;
 use App\Models\Author;
 use App\Models\Hashtag;
 use App\Models\Post;
@@ -24,7 +24,7 @@ it('scopes hashtags by type and active state', function (): void {
     Hashtag::factory()->inactive()->create();
     Hashtag::factory()->blocked()->create();
 
-    expect(Hashtag::query()->active()->ofType(HashtagType::Follow)->pluck('id')->all())
+    expect(Hashtag::query()->active()->ofType(FilterType::Follow)->pluck('id')->all())
         ->toBe([$followed->id]);
 });
 

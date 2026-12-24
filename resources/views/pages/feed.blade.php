@@ -1,9 +1,11 @@
 <?php
 
 use App\Actions\CatchUpJetstream;
-use App\Enums\HashtagType;
+use App\Enums\FilterType;
 use App\Actions\RefreshFeed;
 use App\Jobs\RefreshFeedJob;
+use App\Models\AccountFilter;
+use App\Models\Author;
 use App\Models\Hashtag;
 use App\Models\Post;
 use App\Models\Setting;
@@ -90,12 +92,22 @@ new #[Title('Feed')] class extends Component
 
     public function followHashtag(string $tag): void
     {
-        $this->assignHashtag($tag, HashtagType::Follow);
+        $this->assignHashtag($tag, FilterType::Follow);
     }
 
     public function blockHashtag(string $tag): void
     {
-        $this->assignHashtag($tag, HashtagType::Block);
+        $this->assignHashtag($tag, FilterType::Block);
+    }
+
+    public function followAccount(string $did): void
+    {
+        $this->assignAccount($did, FilterType::Follow);
+    }
+
+    public function blockAccount(string $did): void
+    {
+        $this->assignAccount($did, FilterType::Block);
     }
 
     public function markAllSeen(): void
@@ -144,9 +156,9 @@ new #[Title('Feed')] class extends Component
     }
 
     #[Computed]
-    public function hasFollowedTags(): bool
+    public function hasFilters(): bool
     {
-        return Hashtag::query()->exists();
+        return Hashtag::query()->exists() || AccountFilter::query()->exists();
     }
 
     #[Computed]
@@ -160,12 +172,23 @@ new #[Title('Feed')] class extends Component
     /**
      * Followed and blocked state of every known hashtag, keyed by tag.
      *
-     * @return array<string, HashtagType>
+     * @return array<string, FilterType>
      */
     #[Computed]
     public function hashtagTypes(): array
     {
         return Hashtag::query()->pluck('type', 'tag')->all();
+    }
+
+    /**
+     * Followed and blocked state of every listed account, keyed by DID.
+     *
+     * @return array<string, FilterType>
+     */
+    #[Computed]
+    public function accountTypes(): array
+    {
+        return AccountFilter::query()->pluck('type', 'author_did')->all();
     }
 
     /**
@@ -190,7 +213,7 @@ new #[Title('Feed')] class extends Component
         return trim((string) preg_replace('/\s*\n\s*/', ' ', $html));
     }
 
-    private function assignHashtag(string $tag, HashtagType $type): void
+    private function assignHashtag(string $tag, FilterType $type): void
     {
         $tag = Hashtag::normalize($tag);
 
@@ -201,11 +224,29 @@ new #[Title('Feed')] class extends Component
         }
 
         Hashtag::assign($tag, $type);
-        unset($this->hashtagTypes, $this->hasFollowedTags);
+        unset($this->hashtagTypes, $this->hasFilters);
 
-        $this->notice = $type === HashtagType::Follow
+        $this->notice = $type === FilterType::Follow
             ? "#{$tag} is now followed. New posts with it will be collected from now on."
             : "#{$tag} is now blocked. New posts with it won't be collected.";
+    }
+
+    private function assignAccount(string $did, FilterType $type): void
+    {
+        $author = Author::query()->find($did);
+
+        if (! $author instanceof Author) {
+            $this->notice = "That account isn't in the feed any more.";
+
+            return;
+        }
+
+        AccountFilter::assign($author->did, $type);
+        unset($this->accountTypes, $this->hasFilters);
+
+        $this->notice = $type === FilterType::Follow
+            ? "{$author->displayName()} is now followed. Their new posts will be collected from now on."
+            : "{$author->displayName()} is now blocked. Their new posts won't be collected.";
     }
 
     private function forgetComputed(): void
@@ -297,9 +338,7 @@ new #[Title('Feed')] class extends Component
 
                     <div class="min-w-0 flex-1">
                         <div class="flex flex-wrap items-baseline gap-x-2">
-                            <a href="https://bsky.app/profile/{{ $post->author_did }}" target="_blank" rel="noopener noreferrer" class="truncate font-medium hover:underline">
-                                {{ $post->author?->displayName() ?? $post->author_did }}
-                            </a>
+                            @include('partials.account-menu', ['post' => $post, 'type' => $this->accountTypes[$post->author_did] ?? null])
                             @if ($post->author?->handle)
                                 <span class="truncate text-sm text-zinc-500">{{ '@'.$post->author->handle }}</span>
                             @endif
@@ -336,12 +375,12 @@ new #[Title('Feed')] class extends Component
             </article>
         @empty
             <div class="rounded-xl border border-dashed border-zinc-300 p-8 text-center text-sm text-zinc-500 dark:border-zinc-700">
-                @if (! $this->hasFollowedTags)
-                    No hashtags yet. <a href="{{ route('settings') }}" wire:navigate class="text-sky-600 hover:underline">Add some in Settings</a>, then press Refresh.
+                @if (! $this->hasFilters)
+                    Nothing followed yet. <a href="{{ route('settings') }}" wire:navigate class="text-sky-600 hover:underline">Add hashtags or accounts in Settings</a>, then press Refresh.
                 @elseif ($unseenOnly)
                     You're all caught up.
                 @elseif ($this->lastRun?->initialised)
-                    Collecting started. Posts that match your hashtags will appear after the next refresh.
+                    Collecting started. Posts that match your hashtags and accounts will appear after the next refresh.
                 @else
                     No posts yet. Press Refresh to collect new posts.
                 @endif

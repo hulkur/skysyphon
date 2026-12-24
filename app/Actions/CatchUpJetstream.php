@@ -6,7 +6,7 @@ namespace App\Actions;
 
 use App\Models\Setting;
 use App\Services\Jetstream\CatchUpResult;
-use App\Services\Jetstream\HashtagFilter;
+use App\Services\Jetstream\FeedFilter;
 use App\Services\Jetstream\JetstreamConnection;
 use App\Services\Jetstream\JetstreamException;
 use App\Services\Jetstream\PostIngestor;
@@ -77,7 +77,7 @@ final readonly class CatchUpJetstream
     {
         $startedAtUs = $this->nowMicroseconds();
         $cursor = Setting::get(Setting::JetstreamCursor);
-        $filter = HashtagFilter::fromDatabase();
+        $filter = FeedFilter::fromDatabase();
 
         if (! is_int($cursor) || $filter->isEmpty()) {
             Setting::put(Setting::JetstreamCursor, $startedAtUs);

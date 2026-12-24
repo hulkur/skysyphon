@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Database\Factories;
 
-use App\Enums\HashtagType;
+use App\Enums\FilterType;
 use App\Models\Hashtag;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
@@ -22,7 +22,7 @@ final class HashtagFactory extends Factory
     {
         return [
             'tag' => fake()->unique()->word().fake()->unique()->numberBetween(1, 99999),
-            'type' => HashtagType::Follow,
+            'type' => FilterType::Follow,
             'is_active' => true,
         ];
     }
@@ -30,7 +30,7 @@ final class HashtagFactory extends Factory
     public function blocked(): static
     {
         return $this->state(fn (array $attributes): array => [
-            'type' => HashtagType::Block,
+            'type' => FilterType::Block,
         ]);
     }
 

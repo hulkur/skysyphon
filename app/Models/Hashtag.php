@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
-use App\Enums\HashtagType;
+use App\Enums\FilterType;
 use Database\Factories\HashtagFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Scope;
@@ -19,7 +19,7 @@ use Illuminate\Support\Str;
 /**
  * @property int $id
  * @property string $tag
- * @property HashtagType $type
+ * @property FilterType $type
  * @property bool $is_active
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
@@ -51,7 +51,7 @@ final class Hashtag extends Model
     /**
      * Put a tag on the followed or blocked list and make sure it is active, moving it from the other list if needed.
      */
-    public static function assign(string $tag, HashtagType $type): self
+    public static function assign(string $tag, FilterType $type): self
     {
         return self::query()->updateOrCreate(
             ['tag' => self::normalize($tag)],
@@ -80,7 +80,7 @@ final class Hashtag extends Model
      * @param  Builder<self>  $query
      */
     #[Scope]
-    protected function ofType(Builder $query, HashtagType $type): void
+    protected function ofType(Builder $query, FilterType $type): void
     {
         $query->where('type', $type);
     }
@@ -93,7 +93,7 @@ final class Hashtag extends Model
     protected function casts(): array
     {
         return [
-            'type' => HashtagType::class,
+            'type' => FilterType::class,
             'is_active' => 'boolean',
         ];
     }
