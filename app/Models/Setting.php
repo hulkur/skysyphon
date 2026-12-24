@@ -6,6 +6,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\WithoutIncrementing;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
 
@@ -21,6 +22,8 @@ use Illuminate\Support\Carbon;
 #[WithoutIncrementing]
 final class Setting extends Model
 {
+    use HasFactory;
+
     public const string BookmarkPostId = 'feed.bookmark_post_id';
 
     public const string JetstreamCursor = 'jetstream.cursor';

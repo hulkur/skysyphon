@@ -15,6 +15,11 @@ use Tests\Fakes\FakeJetstreamConnection;
 
 const NOW_US = 1_797_700_000_000_000;
 
+function createCursor(int $toPast = 10_000_000): void
+{
+    Setting::factory()->create(['key' => Setting::JetstreamCursor, 'value' => NOW_US - $toPast]);
+}
+
 function fakeStream(array $events, bool $failAfterEvents = false): FakeJetstreamConnection
 {
     $fake = new FakeJetstreamConnection($events, $failAfterEvents);
@@ -45,7 +50,7 @@ it('starts at now on the first run without replaying anything', function (): voi
 });
 
 it('replays from the saved cursor and stops once it reaches the start of the run', function (): void {
-    Setting::put(Setting::JetstreamCursor, NOW_US - 10_000_000);
+    createCursor();
     $stream = fakeStream([
         jetstreamPost(['laravel'], timeUs: NOW_US - 9_000_000),
         jetstreamPost(['rust'], timeUs: NOW_US - 5_000_000),
@@ -66,7 +71,7 @@ it('replays from the saved cursor and stops once it reaches the start of the run
 
 it('stops at the event cap and keeps the cursor for the next run', function (): void {
     config(['services.jetstream.max_events' => 2]);
-    Setting::put(Setting::JetstreamCursor, NOW_US - 10_000_000);
+    createCursor();
     fakeStream([
         jetstreamPost(['laravel'], timeUs: NOW_US - 9_000_000),
         jetstreamPost(['laravel'], timeUs: NOW_US - 8_000_000),
@@ -81,7 +86,7 @@ it('stops at the event cap and keeps the cursor for the next run', function (): 
 });
 
 it('keeps progress and reports the error when the connection drops', function (): void {
-    Setting::put(Setting::JetstreamCursor, NOW_US - 10_000_000);
+    createCursor();
     fakeStream([jetstreamPost(['laravel'], timeUs: NOW_US - 9_000_000)], failAfterEvents: true);
 
     $result = catchUp();
@@ -92,7 +97,7 @@ it('keeps progress and reports the error when the connection drops', function ()
 });
 
 it('reports a gap when the replay starts well after the cursor', function (): void {
-    Setting::put(Setting::JetstreamCursor, NOW_US - 3_600_000_000);
+    createCursor(3_600_000_000);
     fakeStream([jetstreamPost(['laravel'], timeUs: NOW_US - 600_000_000)]);
 
     expect(catchUp()->gapSeconds)->toBe(3000);
@@ -100,7 +105,7 @@ it('reports a gap when the replay starts well after the cursor', function (): vo
 
 it('skips the stream and moves the cursor to now when nothing is followed', function (): void {
     Hashtag::query()->delete();
-    Setting::put(Setting::JetstreamCursor, NOW_US - 10_000_000);
+    createCursor();
     $stream = fakeStream([jetstreamPost(['laravel'], timeUs: NOW_US - 9_000_000)]);
 
     catchUp();
@@ -112,14 +117,14 @@ it('skips the stream and moves the cursor to now when nothing is followed', func
 it('replays when only accounts are followed', function (): void {
     Hashtag::query()->delete();
     AccountFilter::factory()->for(Author::factory()->create(['did' => 'did:plc:fan']))->create();
-    Setting::put(Setting::JetstreamCursor, NOW_US - 10_000_000);
+    createCursor();
     fakeStream([jetstreamPost(did: 'did:plc:fan', timeUs: NOW_US - 9_000_000), jetstreamPost(timeUs: NOW_US)]);
 
     expect(catchUp()->stored)->toBe(1);
 });
 
 it('does not run while another run holds the lock', function (): void {
-    Setting::put(Setting::JetstreamCursor, NOW_US - 10_000_000);
+    createCursor();
     $stream = fakeStream([]);
     $lock = CatchUpJetstream::lock();
     $lock->get();
@@ -134,7 +139,7 @@ it('does not run while another run holds the lock', function (): void {
 });
 
 it('does not apply tag changes to posts stored earlier', function (): void {
-    Setting::put(Setting::JetstreamCursor, NOW_US - 10_000_000);
+    createCursor();
     fakeStream([jetstreamPost(['laravel', 'php'], timeUs: NOW_US)]);
     catchUp();
 
