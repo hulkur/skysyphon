@@ -9,21 +9,21 @@ use App\Models\AccountFilter;
 use App\Models\Hashtag;
 
 /**
- * An in-memory snapshot of the active followed and blocked hashtags and accounts, taken at the start of a run.
+ * An in-memory snapshot of the active follows (per feed) and blocks (global), taken at the start of a run.
  *
- * A post is kept when it has a followed tag or comes from a followed account, unless it has a blocked tag
- * or comes from a blocked account: blocks always win.
+ * A post goes into every feed where it has a followed tag or comes from a followed account, unless it has
+ * a blocked tag or comes from a blocked account: blocks always win and apply to every feed.
  */
 final readonly class FeedFilter
 {
     /**
-     * @param  array<string, int>  $followedTagIds  Normalised tag => hashtag id.
+     * @param  array<string, array<int, int>>  $followedTags  Normalised tag => [feed id => hashtag id].
      * @param  array<string, true>  $blockedTags  Normalised tag set.
-     * @param  array<string, true>  $followedDids  DID set.
+     * @param  array<string, list<int>>  $followedDids  DID => feed ids.
      * @param  array<string, true>  $blockedDids  DID set.
      */
     public function __construct(
-        private array $followedTagIds = [],
+        private array $followedTags = [],
         private array $blockedTags = [],
         private array $followedDids = [],
         private array $blockedDids = [],
@@ -31,61 +31,69 @@ final readonly class FeedFilter
 
     public static function fromDatabase(): self
     {
-        $hashtags = Hashtag::query()->active()->get(['id', 'tag', 'type']);
-        $accounts = AccountFilter::query()->active()->get(['author_did', 'type']);
+        $followedTags = [];
+        $blockedTags = [];
+        $followedDids = [];
+        $blockedDids = [];
 
-        return new self(
-            followedTagIds: $hashtags->where('type', FilterType::Follow)->pluck('id', 'tag')->all(),
-            blockedTags: array_fill_keys($hashtags->where('type', FilterType::Block)->pluck('tag')->all(), true),
-            followedDids: array_fill_keys($accounts->where('type', FilterType::Follow)->pluck('author_did')->all(), true),
-            blockedDids: array_fill_keys($accounts->where('type', FilterType::Block)->pluck('author_did')->all(), true),
-        );
+        foreach (Hashtag::query()->active()->get(['id', 'feed_id', 'tag', 'type']) as $hashtag) {
+            if ($hashtag->type === FilterType::Block) {
+                $blockedTags[$hashtag->tag] = true;
+            } elseif ($hashtag->feed_id !== null) {
+                $followedTags[$hashtag->tag][$hashtag->feed_id] = $hashtag->id;
+            }
+        }
+
+        foreach (AccountFilter::query()->active()->get(['feed_id', 'author_did', 'type']) as $accountFilter) {
+            if ($accountFilter->type === FilterType::Block) {
+                $blockedDids[$accountFilter->author_did] = true;
+            } elseif ($accountFilter->feed_id !== null) {
+                $followedDids[$accountFilter->author_did][] = $accountFilter->feed_id;
+            }
+        }
+
+        return new self($followedTags, $blockedTags, $followedDids, $blockedDids);
     }
 
     /**
-     * True when nothing is followed, so no post can ever be kept.
+     * True when nothing is followed in any feed, so no post can ever be kept.
      */
     public function isEmpty(): bool
     {
-        return $this->followedTagIds === [] && $this->followedDids === [];
+        return $this->followedTags === [] && $this->followedDids === [];
     }
 
     /**
-     * Whether a post by this author with these tags should be stored.
+     * The feeds a post by this author with these tags belongs in, and the followed hashtags that put it there.
+     * Both lists are empty when the post is blocked or matches no feed.
      *
      * @param  list<string>  $tags  Normalised tags of the post.
+     * @return array{feedIds: list<int>, hashtagIds: list<int>}
      */
-    public function accepts(string $did, array $tags): bool
+    public function matchFeeds(string $did, array $tags): array
     {
+        $none = ['feedIds' => [], 'hashtagIds' => []];
+
         if (isset($this->blockedDids[$did])) {
-            return false;
+            return $none;
         }
 
         foreach ($tags as $tag) {
             if (isset($this->blockedTags[$tag])) {
-                return false;
+                return $none;
             }
         }
 
-        return isset($this->followedDids[$did]) || $this->matchingHashtagIds($tags) !== [];
-    }
-
-    /**
-     * The ids of the followed hashtags among a post's tags.
-     *
-     * @param  list<string>  $tags  Normalised tags of the post.
-     * @return list<int>
-     */
-    public function matchingHashtagIds(array $tags): array
-    {
-        $matched = [];
+        $feedIds = array_fill_keys($this->followedDids[$did] ?? [], true);
+        $hashtagIds = [];
 
         foreach ($tags as $tag) {
-            if (isset($this->followedTagIds[$tag])) {
-                $matched[$this->followedTagIds[$tag]] = $this->followedTagIds[$tag];
+            foreach ($this->followedTags[$tag] ?? [] as $feedId => $hashtagId) {
+                $feedIds[$feedId] = true;
+                $hashtagIds[$hashtagId] = $hashtagId;
             }
         }
 
-        return array_values($matched);
+        return ['feedIds' => array_keys($feedIds), 'hashtagIds' => array_values($hashtagIds)];
     }
 }

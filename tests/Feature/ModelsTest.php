@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Enums\FilterType;
+use App\Models\AccountFilter;
 use App\Models\Author;
 use App\Models\Hashtag;
 use App\Models\Post;
@@ -65,4 +66,10 @@ it('stores and reads settings', function (): void {
 
     expect(Setting::get(Setting::JetstreamCursor))->toBe(1734600000000001)
         ->and(Setting::query()->count())->toBe(1);
+});
+
+it('names an account filter by its DID when the author is not stored', function (): void {
+    $accountFilter = AccountFilter::factory()->make(['author_did' => 'did:plc:orphan'])->setRelation('author', null);
+
+    expect($accountFilter->displayName())->toBe('did:plc:orphan');
 });

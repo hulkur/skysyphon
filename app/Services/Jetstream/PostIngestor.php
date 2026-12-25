@@ -98,7 +98,9 @@ final readonly class PostIngestor
         $did = $event['did'];
         $tags = self::tagsOf($record);
 
-        if (! $this->filter->accepts($did, $tags)) {
+        $match = $this->filter->matchFeeds($did, $tags);
+
+        if ($match['feedIds'] === []) {
             return false;
         }
 
@@ -110,7 +112,8 @@ final readonly class PostIngestor
             uri: 'at://'.$did.'/'.self::PostCollection.'/'.$commit['rkey'],
             record: $record,
             eventTime: $this->eventTime($event),
-            hashtagIds: $this->filter->matchingHashtagIds($tags),
+            feedIds: $match['feedIds'],
+            hashtagIds: $match['hashtagIds'],
         );
     }
 
@@ -182,13 +185,14 @@ final readonly class PostIngestor
 
     /**
      * @param  array<string, mixed>  $record
+     * @param  list<int>  $feedIds
      * @param  list<int>  $hashtagIds
      *
      * @throws Throwable
      */
-    private function store(string $did, string $uri, array $record, CarbonImmutable $eventTime, array $hashtagIds): bool
+    private function store(string $did, string $uri, array $record, CarbonImmutable $eventTime, array $feedIds, array $hashtagIds): bool
     {
-        return DB::transaction(function () use ($did, $uri, $record, $eventTime, $hashtagIds): bool {
+        return DB::transaction(function () use ($did, $uri, $record, $eventTime, $feedIds, $hashtagIds): bool {
             if (Post::query()->where('uri', $uri)->exists()) {
                 return false;
             }
@@ -204,6 +208,7 @@ final readonly class PostIngestor
                 'posted_at' => $this->postedAt($record, $eventTime),
             ]);
 
+            $post->feeds()->attach($feedIds);
             $post->hashtags()->attach($hashtagIds);
 
             return true;

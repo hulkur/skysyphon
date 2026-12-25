@@ -12,7 +12,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
 
 /**
- * A single-user key/value store for application state such as the Jetstream cursor and the read bookmark.
+ * A single-user key/value store for application state such as the Jetstream cursor and the last run.
  *
  * @property string $key
  * @property mixed $value
@@ -25,8 +25,6 @@ final class Setting extends Model
 {
     /** @use HasFactory<SettingFactory> */
     use HasFactory;
-
-    public const string BookmarkPostId = 'feed.bookmark_post_id';
 
     public const string JetstreamCursor = 'jetstream.cursor';
 

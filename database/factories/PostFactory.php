@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Database\Factories;
 
 use App\Models\Author;
+use App\Models\Feed;
 use App\Models\Post;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Support\Str;
@@ -29,5 +30,13 @@ final class PostFactory extends Factory
             'images' => null,
             'posted_at' => now(),
         ];
+    }
+
+    /**
+     * Put the post in a feed, the main feed by default.
+     */
+    public function inFeed(?Feed $feed = null): static
+    {
+        return $this->hasAttached($feed ?? Feed::main(), [], 'feeds');
     }
 }

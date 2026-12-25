@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Models\AccountFilter;
 use App\Models\Author;
+use App\Models\Feed;
 use App\Models\Hashtag;
 use App\Models\Post;
 use App\Services\Jetstream\FeedFilter;
@@ -141,4 +142,26 @@ it('ignores paused account filters', function (): void {
 
     expect(ingest(jetstreamPost(['rust'], did: 'did:plc:fan')))->toBeFalse()
         ->and(ingest(jetstreamPost(['laravel'], did: 'did:plc:troll')))->toBeTrue();
+});
+
+it('puts a post in every feed whose follows it matches, recording each matched follow', function (): void {
+    $work = Feed::factory()->create();
+    $hobby = Feed::factory()->create();
+    $workPhp = Hashtag::factory()->for($work)->create(['tag' => 'php']);
+    AccountFilter::factory()->for($hobby)->for(Author::factory()->create(['did' => 'did:plc:fan']))->create();
+    Feed::factory()->create();
+
+    ingest(jetstreamPost(['php'], did: 'did:plc:fan'));
+
+    $post = Post::query()->sole();
+
+    expect($post->feeds->pluck('id')->sort()->values()->all())->toBe([Feed::main()->id, $work->id, $hobby->id])
+        ->and($post->hashtags->pluck('id')->sort()->values()->all())->toBe([$this->php->id, $workPhp->id]);
+});
+
+it('applies blocks to every feed', function (): void {
+    $work = Feed::factory()->create();
+    Hashtag::factory()->for($work)->create(['tag' => 'rust']);
+
+    expect(ingest(jetstreamPost(['rust', 'spam'])))->toBeFalse();
 });

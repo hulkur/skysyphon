@@ -12,19 +12,24 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
 
 /**
+ * A hashtag filter: followed in one feed (`feed_id` set) or blocked everywhere (`feed_id` null).
+ *
  * @property int $id
+ * @property int|null $feed_id
  * @property string $tag
  * @property FilterType $type
  * @property bool $is_active
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
+ * @property-read Feed|null $feed
  */
-#[Fillable(['tag', 'type', 'is_active'])]
+#[Fillable(['feed_id', 'tag', 'type', 'is_active'])]
 final class Hashtag extends Model
 {
     /** @use HasFactory<HashtagFactory> */
@@ -49,14 +54,33 @@ final class Hashtag extends Model
     }
 
     /**
-     * Put a tag on the followed or blocked list and make sure it is active, moving it from the other list if needed.
+     * Follow a tag in a feed, reactivating it if it was paused.
      */
-    public static function assign(string $tag, FilterType $type): self
+    public static function follow(string $tag, Feed $feed): self
     {
         return self::query()->updateOrCreate(
-            ['tag' => self::normalize($tag)],
-            ['type' => $type, 'is_active' => true],
+            ['tag' => self::normalize($tag), 'feed_id' => $feed->id],
+            ['type' => FilterType::Follow, 'is_active' => true],
         );
+    }
+
+    /**
+     * Block a tag in every feed, reactivating it if it was paused. Follows of the tag stay but no longer collect posts.
+     */
+    public static function block(string $tag): self
+    {
+        return self::query()->updateOrCreate(
+            ['tag' => self::normalize($tag), 'feed_id' => null],
+            ['type' => FilterType::Block, 'is_active' => true],
+        );
+    }
+
+    /**
+     * @return BelongsTo<Feed, $this>
+     */
+    public function feed(): BelongsTo
+    {
+        return $this->belongsTo(Feed::class);
     }
 
     /**

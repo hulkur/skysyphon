@@ -1,18 +1,20 @@
 <?php
 
 use App\Actions\CatchUpJetstream;
-use App\Enums\FilterType;
 use App\Actions\RefreshFeed;
+use App\Enums\FilterType;
 use App\Jobs\RefreshFeedJob;
 use App\Models\AccountFilter;
 use App\Models\Author;
+use App\Models\Feed;
 use App\Models\Hashtag;
 use App\Models\Post;
 use App\Models\Setting;
-use App\Services\FeedBookmark;
 use App\Services\Jetstream\CatchUpResult;
 use App\Services\RichText;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Carbon;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
@@ -23,6 +25,8 @@ use Livewire\WithPagination;
 new #[Title('Feed')] class extends Component
 {
     use WithPagination;
+
+    public Feed $feed;
 
     #[Url(as: 'unseen')]
     public bool $unseenOnly = false;
@@ -37,8 +41,9 @@ new #[Title('Feed')] class extends Component
 
     public ?string $refreshRequestedAt = null;
 
-    public function mount(): void
+    public function mount(?Feed $feed = null): void
     {
+        $this->feed = $feed ?? Feed::main();
         $this->refreshing = RefreshFeed::isPending();
     }
 
@@ -57,7 +62,7 @@ new #[Title('Feed')] class extends Component
     }
 
     /**
-     * Polled while a refresh is pending; reports the result once it has finished.
+     * Polled while a refresh is pending; reports the result for this feed once it has finished.
      */
     public function checkRefresh(): void
     {
@@ -77,7 +82,7 @@ new #[Title('Feed')] class extends Component
         $this->refreshing = false;
         $this->waitingForWorker = false;
         $this->refreshRequestedAt = null;
-        $newPosts = Post::query()->where('id', '>', $this->latestIdBeforeRefresh ?? PHP_INT_MAX)->count();
+        $newPosts = $this->feed->posts()->where('posts.id', '>', $this->latestIdBeforeRefresh ?? PHP_INT_MAX)->count();
         $this->notice = match (true) {
             ! $ran => 'The refresh did not run: no queue worker picked it up. It will run once a worker starts.',
             $newPosts === 1 => '1 new post.',
@@ -92,34 +97,120 @@ new #[Title('Feed')] class extends Component
 
     public function followHashtag(string $tag): void
     {
-        $this->assignHashtag($tag, FilterType::Follow);
+        $tag = Hashtag::normalize($tag);
+
+        if (! $this->isUsableTag($tag)) {
+            return;
+        }
+
+        if (isset($this->blockedTags[$tag])) {
+            $this->notice = "#{$tag} is blocked. Unblock it first.";
+
+            return;
+        }
+
+        Hashtag::follow($tag, $this->feed);
+        $this->forgetFilters();
+        $this->notice = "#{$tag} is now followed in {$this->feed->name}. New posts with it will be collected from now on.";
+    }
+
+    public function unfollowHashtag(string $tag): void
+    {
+        $tag = Hashtag::normalize($tag);
+        $this->feed->hashtags()->where('tag', $tag)->delete();
+        $this->forgetFilters();
+        $this->notice = "#{$tag} is no longer followed in {$this->feed->name}. Posts already here stay.";
     }
 
     public function blockHashtag(string $tag): void
     {
-        $this->assignHashtag($tag, FilterType::Block);
+        $tag = Hashtag::normalize($tag);
+
+        if (! $this->isUsableTag($tag)) {
+            return;
+        }
+
+        Hashtag::block($tag);
+        $this->forgetFilters();
+        $this->notice = "#{$tag} is now blocked in every feed. New posts with it won't be collected.";
+    }
+
+    public function unblockHashtag(string $tag): void
+    {
+        $tag = Hashtag::normalize($tag);
+        Hashtag::query()->ofType(FilterType::Block)->where('tag', $tag)->delete();
+        $this->forgetFilters();
+        $this->notice = "#{$tag} is no longer blocked.";
     }
 
     public function followAccount(string $did): void
     {
-        $this->assignAccount($did, FilterType::Follow);
+        $author = $this->knownAuthor($did);
+
+        if (! $author instanceof Author) {
+            return;
+        }
+
+        if (isset($this->blockedDids[$did])) {
+            $this->notice = "{$author->displayName()} is blocked. Unblock them first.";
+
+            return;
+        }
+
+        AccountFilter::follow($did, $this->feed);
+        $this->forgetFilters();
+        $this->notice = "{$author->displayName()} is now followed in {$this->feed->name}. Their new posts will be collected from now on.";
+    }
+
+    public function unfollowAccount(string $did): void
+    {
+        $author = $this->knownAuthor($did);
+
+        if (! $author instanceof Author) {
+            return;
+        }
+
+        $this->feed->accountFilters()->where('author_did', $did)->delete();
+        $this->forgetFilters();
+        $this->notice = "{$author->displayName()} is no longer followed in {$this->feed->name}. Posts already here stay.";
     }
 
     public function blockAccount(string $did): void
     {
-        $this->assignAccount($did, FilterType::Block);
+        $author = $this->knownAuthor($did);
+
+        if (! $author instanceof Author) {
+            return;
+        }
+
+        AccountFilter::block($did);
+        $this->forgetFilters();
+        $this->notice = "{$author->displayName()} is now blocked in every feed. Their new posts won't be collected.";
+    }
+
+    public function unblockAccount(string $did): void
+    {
+        $author = $this->knownAuthor($did);
+
+        if (! $author instanceof Author) {
+            return;
+        }
+
+        AccountFilter::query()->where('author_did', $did)->where('type', FilterType::Block)->delete();
+        $this->forgetFilters();
+        $this->notice = "{$author->displayName()} is no longer blocked.";
     }
 
     public function markAllSeen(): void
     {
-        FeedBookmark::markAllSeen();
+        $this->feed->markAllSeen();
         $this->forgetComputed();
         $this->dispatch('feed-updated');
     }
 
     public function markSeenUpTo(int $postId): void
     {
-        FeedBookmark::markSeenUpTo($postId);
+        $this->feed->markSeenUpTo($postId);
         $this->forgetComputed();
         $this->dispatch('feed-updated');
     }
@@ -135,30 +226,35 @@ new #[Title('Feed')] class extends Component
     #[Computed]
     public function posts(): LengthAwarePaginator
     {
-        return Post::query()
-            ->with(['author', 'hashtags'])
-            ->when($this->unseenOnly, fn ($query) => $query->where('id', '>', $this->bookmarkId))
+        return $this->feed->posts()
+            ->with(['author', 'hashtags' => fn ($query) => $query->where('feed_id', $this->feed->id)])
+            ->when($this->unseenOnly, fn ($query) => $query->where('posts.id', '>', $this->feed->seen_post_id))
             ->orderByDesc('posted_at')
-            ->orderByDesc('id')
+            ->orderByDesc('posts.id')
             ->paginate(25);
     }
 
+    /**
+     * All feeds for the switcher, with their unseen counts.
+     *
+     * @return Collection<int, Feed>
+     */
     #[Computed]
-    public function bookmarkId(): int
+    public function feeds(): Collection
     {
-        return FeedBookmark::postId();
+        return Feed::query()->ordered()->withUnseenCount()->get();
     }
 
     #[Computed]
     public function unseenCount(): int
     {
-        return FeedBookmark::unseenCount();
+        return $this->feed->unseenCount();
     }
 
     #[Computed]
-    public function hasFilters(): bool
+    public function hasFollows(): bool
     {
-        return Hashtag::query()->exists() || AccountFilter::query()->exists();
+        return $this->feed->hashtags()->exists() || $this->feed->accountFilters()->exists();
     }
 
     #[Computed]
@@ -170,25 +266,47 @@ new #[Title('Feed')] class extends Component
     }
 
     /**
-     * Followed and blocked state of every known hashtag, keyed by tag.
+     * Tags followed in this feed.
      *
-     * @return array<string, FilterType>
+     * @return array<string, true>
      */
     #[Computed]
-    public function hashtagTypes(): array
+    public function followedTags(): array
     {
-        return Hashtag::query()->pluck('type', 'tag')->all();
+        return array_fill_keys($this->feed->hashtags()->pluck('tag')->all(), true);
     }
 
     /**
-     * Followed and blocked state of every listed account, keyed by DID.
+     * Tags blocked everywhere.
      *
-     * @return array<string, FilterType>
+     * @return array<string, true>
      */
     #[Computed]
-    public function accountTypes(): array
+    public function blockedTags(): array
     {
-        return AccountFilter::query()->pluck('type', 'author_did')->all();
+        return array_fill_keys(Hashtag::query()->ofType(FilterType::Block)->pluck('tag')->all(), true);
+    }
+
+    /**
+     * Accounts followed in this feed.
+     *
+     * @return array<string, true>
+     */
+    #[Computed]
+    public function followedDids(): array
+    {
+        return array_fill_keys($this->feed->accountFilters()->pluck('author_did')->all(), true);
+    }
+
+    /**
+     * Accounts blocked everywhere.
+     *
+     * @return array<string, true>
+     */
+    #[Computed]
+    public function blockedDids(): array
+    {
+        return array_fill_keys(AccountFilter::query()->where('type', FilterType::Block)->pluck('author_did')->all(), true);
     }
 
     /**
@@ -206,59 +324,85 @@ new #[Title('Feed')] class extends Component
         $html = view('partials.hashtag-menu', [
             'tag' => $tag,
             'label' => $label,
-            'type' => $this->hashtagTypes[$tag] ?? null,
+            'isFollowed' => isset($this->followedTags[$tag]),
+            'isBlocked' => isset($this->blockedTags[$tag]),
+            'feedName' => $this->feed->name,
             'badge' => $badge,
         ])->render();
 
         return trim((string) preg_replace('/\s*\n\s*/', ' ', $html));
     }
 
-    private function assignHashtag(string $tag, FilterType $type): void
+    private function isUsableTag(string $tag): bool
     {
-        $tag = Hashtag::normalize($tag);
-
         if (validator(['tag' => $tag], ['tag' => Hashtag::tagRules()])->fails()) {
             $this->notice = "#{$tag} can't be used as a hashtag filter.";
 
-            return;
+            return false;
         }
 
-        Hashtag::assign($tag, $type);
-        unset($this->hashtagTypes, $this->hasFilters);
-
-        $this->notice = $type === FilterType::Follow
-            ? "#{$tag} is now followed. New posts with it will be collected from now on."
-            : "#{$tag} is now blocked. New posts with it won't be collected.";
+        return true;
     }
 
-    private function assignAccount(string $did, FilterType $type): void
+    private function knownAuthor(string $did): ?Author
     {
         $author = Author::query()->find($did);
 
         if (! $author instanceof Author) {
             $this->notice = "That account isn't in the feed any more.";
-
-            return;
         }
 
-        AccountFilter::assign($author->did, $type);
-        unset($this->accountTypes, $this->hasFilters);
+        return $author;
+    }
 
-        $this->notice = $type === FilterType::Follow
-            ? "{$author->displayName()} is now followed. Their new posts will be collected from now on."
-            : "{$author->displayName()} is now blocked. Their new posts won't be collected.";
+    private function forgetFilters(): void
+    {
+        unset($this->followedTags, $this->blockedTags, $this->followedDids, $this->blockedDids, $this->hasFollows);
     }
 
     private function forgetComputed(): void
     {
-        unset($this->posts, $this->bookmarkId, $this->unseenCount, $this->lastRun);
+        $this->feed->refresh();
+        unset($this->posts, $this->feeds, $this->unseenCount, $this->lastRun);
     }
 };
 ?>
 
 <div class="space-y-4" @if ($refreshing) wire:poll.3s="checkRefresh" @endif>
+    <nav aria-labelledby="feeds-label" class="flex flex-wrap items-center gap-2">
+        <span id="feeds-label" class="mr-1 text-xs font-medium uppercase tracking-wide text-zinc-500">Feeds</span>
+
+        @foreach ($this->feeds as $switcherFeed)
+            @php($isCurrent = $switcherFeed->is($feed))
+            <a
+                wire:key="feed-link-{{ $switcherFeed->id }}"
+                href="{{ $switcherFeed->is_main ? route('home') : route('feeds.show', $switcherFeed) }}"
+                wire:navigate
+                @if ($isCurrent) aria-current="page" @endif
+                @class([
+                    'flex items-center gap-1.5 rounded-full border px-3 py-1 text-sm font-medium transition-colors',
+                    'border-sky-600 bg-sky-600 text-white' => $isCurrent,
+                    'border-zinc-300 bg-white text-zinc-700 shadow-sm hover:border-sky-500 hover:bg-sky-50 hover:text-sky-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:border-sky-500 dark:hover:bg-sky-950 dark:hover:text-sky-300' => ! $isCurrent,
+                ])
+            >
+                {{ $switcherFeed->name }}
+                @if ($switcherFeed->unseen_count > 0)
+                    <span @class([
+                        'rounded-full px-1.5 text-xs font-semibold',
+                        'bg-white/25' => $isCurrent,
+                        'bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300' => ! $isCurrent,
+                    ])>{{ number_format($switcherFeed->unseen_count) }}<span class="sr-only"> unseen</span></span>
+                @endif
+            </a>
+        @endforeach
+
+        <a href="{{ route('settings') }}" wire:navigate class="rounded-full border border-dashed border-zinc-300 px-3 py-1 text-sm text-zinc-500 hover:border-zinc-400 hover:text-zinc-900 dark:border-zinc-700 dark:hover:text-zinc-100">+ New feed</a>
+    </nav>
+
     <div class="flex flex-wrap items-center gap-3">
-        <h1 class="text-xl font-semibold">Feed</h1>
+        <h1 class="text-xl font-semibold">{{ $feed->name }}</h1>
+
+        <a href="{{ route('settings', ['tab' => $feed->id]) }}" wire:navigate class="text-sm text-zinc-500 hover:text-zinc-900 hover:underline dark:hover:text-zinc-100">Edit filters</a>
 
         <span class="text-sm text-zinc-500">{{ number_format($this->unseenCount) }} unseen</span>
 
@@ -311,9 +455,9 @@ new #[Title('Feed')] class extends Component
 
     <div class="space-y-3">
         @forelse ($this->posts as $index => $post)
-            @php($isUnseen = $post->id > $this->bookmarkId)
+            @php($isUnseen = $post->id > $feed->seen_post_id)
 
-            @if (! $dividerShown && ! $isUnseen && $index > 0 && $this->posts[$index - 1]->id > $this->bookmarkId)
+            @if (! $dividerShown && ! $isUnseen && $index > 0 && $this->posts[$index - 1]->id > $feed->seen_post_id)
                 @php($dividerShown = true)
                 <div wire:key="divider" class="flex items-center gap-3 py-1 text-xs font-medium uppercase tracking-wide text-sky-600 dark:text-sky-400">
                     <span class="h-px flex-1 bg-sky-200 dark:bg-sky-900"></span>
@@ -338,7 +482,12 @@ new #[Title('Feed')] class extends Component
 
                     <div class="min-w-0 flex-1">
                         <div class="flex flex-wrap items-baseline gap-x-2">
-                            @include('partials.account-menu', ['post' => $post, 'type' => $this->accountTypes[$post->author_did] ?? null])
+                            @include('partials.account-menu', [
+                                'post' => $post,
+                                'isFollowed' => isset($this->followedDids[$post->author_did]),
+                                'isBlocked' => isset($this->blockedDids[$post->author_did]),
+                                'feedName' => $feed->name,
+                            ])
                             @if ($post->author?->handle)
                                 <span class="truncate text-sm text-zinc-500">{{ '@'.$post->author->handle }}</span>
                             @endif
@@ -369,12 +518,12 @@ new #[Title('Feed')] class extends Component
             </article>
         @empty
             <div class="rounded-xl border border-dashed border-zinc-300 p-8 text-center text-sm text-zinc-500 dark:border-zinc-700">
-                @if (! $this->hasFilters)
-                    Nothing followed yet. <a href="{{ route('settings') }}" wire:navigate class="text-sky-600 hover:underline">Add hashtags or accounts in Settings</a>, then press Refresh.
+                @if (! $this->hasFollows)
+                    Nothing is followed in {{ $feed->name }} yet. <a href="{{ route('settings', ['tab' => $feed->id]) }}" wire:navigate class="text-sky-600 hover:underline">Add hashtags or accounts</a>, then press Refresh.
                 @elseif ($unseenOnly)
                     You're all caught up.
                 @elseif ($this->lastRun?->initialised)
-                    Collecting started. Posts that match your hashtags and accounts will appear after the next refresh.
+                    Collecting started. Posts that match this feed's hashtags and accounts will appear after the next refresh.
                 @else
                     No posts yet. Press Refresh to collect new posts.
                 @endif

@@ -21,10 +21,10 @@
 
                 <a href="{{ route('home') }}" wire:navigate @class([
                     'flex items-center gap-2 text-sm',
-                    'font-medium text-sky-600 dark:text-sky-400' => request()->routeIs('home'),
-                    'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100' => ! request()->routeIs('home'),
+                    'font-medium text-sky-600 dark:text-sky-400' => request()->routeIs('home', 'feeds.show'),
+                    'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100' => ! request()->routeIs('home', 'feeds.show'),
                 ])>
-                    Feed
+                    Feeds
                     <livewire:unseen-count />
                 </a>
 

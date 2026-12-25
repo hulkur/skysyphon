@@ -14,7 +14,7 @@ final class SettingFactory extends Factory
     public function definition(): array
     {
         return [
-            'key' => Setting::BookmarkPostId,
+            'key' => Setting::JetstreamCursor,
             'value' => 0,
         ];
     }

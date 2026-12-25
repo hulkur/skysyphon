@@ -10,7 +10,6 @@ use Illuminate\Database\Eloquent\Attributes\WithoutIncrementing;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
-use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Carbon;
 
 /**
@@ -21,7 +20,6 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $resolved_at
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
- * @property-read AccountFilter|null $accountFilter
  */
 #[Fillable(['did', 'handle', 'display_name', 'avatar_url', 'resolved_at'])]
 #[WithoutIncrementing]
@@ -40,14 +38,6 @@ final class Author extends Model
     public function posts(): HasMany
     {
         return $this->hasMany(Post::class, 'author_did', 'did');
-    }
-
-    /**
-     * @return HasOne<AccountFilter, $this>
-     */
-    public function accountFilter(): HasOne
-    {
-        return $this->hasOne(AccountFilter::class, 'author_did', 'did');
     }
 
     /**

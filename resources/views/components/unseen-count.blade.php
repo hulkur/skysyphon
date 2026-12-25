@@ -1,16 +1,22 @@
 <?php
 
-use App\Services\FeedBookmark;
+use App\Models\Post;
+use Illuminate\Database\Eloquent\Builder;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\On;
 use Livewire\Component;
 
 new class extends Component
 {
+    /**
+     * Posts that are unseen in at least one of their feeds, each counted once.
+     */
     #[Computed]
     public function count(): int
     {
-        return FeedBookmark::unseenCount();
+        return Post::query()
+            ->whereHas('feeds', fn (Builder $feeds) => $feeds->whereColumn('posts.id', '>', 'feeds.seen_post_id'))
+            ->count();
     }
 
     #[On('feed-updated')]

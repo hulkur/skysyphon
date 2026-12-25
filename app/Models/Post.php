@@ -39,7 +39,17 @@ final class Post extends Model
     }
 
     /**
-     * The followed hashtags that matched when the post was ingested.
+     * The feeds the post was collected into.
+     *
+     * @return BelongsToMany<Feed, $this>
+     */
+    public function feeds(): BelongsToMany
+    {
+        return $this->belongsToMany(Feed::class);
+    }
+
+    /**
+     * The followed hashtags (each belonging to one feed) that matched when the post was ingested.
      *
      * @return BelongsToMany<Hashtag, $this>
      */
