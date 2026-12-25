@@ -34,9 +34,9 @@ new #[Title('Settings')] class extends Component
 
     public string $blockTag = '';
 
-    public string $followAccount = '';
+    public string $followHandle = '';
 
-    public string $blockAccount = '';
+    public string $blockHandle = '';
 
     public function mount(): void
     {
@@ -47,7 +47,7 @@ new #[Title('Settings')] class extends Component
     {
         unset($this->selectedFeed);
         $this->feedName = $this->selectedFeed?->name ?? '';
-        $this->reset('followTag', 'blockTag', 'followAccount', 'blockAccount');
+        $this->reset('followTag', 'blockTag', 'followHandle', 'blockHandle');
         $this->resetErrorBag();
     }
 
@@ -159,45 +159,45 @@ new #[Title('Settings')] class extends Component
     public function followAccount(FindAccount $findAccount): void
     {
         $feed = $this->selectedFeed;
-        $author = $this->findAuthor('followAccount', $findAccount);
+        $author = $this->findAuthor('followHandle', $findAccount);
 
         if (! $feed instanceof Feed || ! $author instanceof Author) {
             return;
         }
 
         if (isset($this->blockedDids[$author->did])) {
-            $this->addError('followAccount', "{$author->displayName()} is blocked everywhere. Unblock them on the Blocked tab first.");
+            $this->addError('followHandle', "{$author->displayName()} is blocked everywhere. Unblock them on the Blocked tab first.");
 
             return;
         }
 
         if ($feed->accountFilters()->where('author_did', $author->did)->exists()) {
-            $this->addError('followAccount', "{$author->displayName()} is already followed in {$feed->name}.");
+            $this->addError('followHandle', "{$author->displayName()} is already followed in {$feed->name}.");
 
             return;
         }
 
         AccountFilter::follow($author->did, $feed);
-        $this->reset('followAccount');
+        $this->reset('followHandle');
         $this->forgetLists();
     }
 
     public function blockAccount(FindAccount $findAccount): void
     {
-        $author = $this->findAuthor('blockAccount', $findAccount);
+        $author = $this->findAuthor('blockHandle', $findAccount);
 
         if (! $author instanceof Author) {
             return;
         }
 
         if (isset($this->blockedDids[$author->did])) {
-            $this->addError('blockAccount', "{$author->displayName()} is already blocked.");
+            $this->addError('blockHandle', "{$author->displayName()} is already blocked.");
 
             return;
         }
 
         AccountFilter::block($author->did);
-        $this->reset('blockAccount');
+        $this->reset('blockHandle');
         $this->forgetLists();
     }
 
@@ -489,7 +489,7 @@ new #[Title('Settings')] class extends Component
             @include('partials.settings.account-list', [
                 'title' => 'Followed accounts',
                 'description' => 'All new top-level posts from these accounts are added to '.$selectedFeed->name.', with or without a followed hashtag.',
-                'field' => 'followAccount',
+                'field' => 'followHandle',
                 'submit' => 'followAccount',
                 'accounts' => $this->followedAccounts,
                 'blockedDids' => $this->blockedDids,
@@ -509,7 +509,7 @@ new #[Title('Settings')] class extends Component
             @include('partials.settings.account-list', [
                 'title' => 'Blocked accounts',
                 'description' => 'New posts from these accounts are never added to any feed.',
-                'field' => 'blockAccount',
+                'field' => 'blockHandle',
                 'submit' => 'blockAccount',
                 'accounts' => $this->blockedAccounts,
                 'blockedDids' => [],

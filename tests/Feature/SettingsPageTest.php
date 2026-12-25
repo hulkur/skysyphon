@@ -186,14 +186,14 @@ it('follows accounts by handle in the open feed and blocks them globally, stored
         ->push(['did' => 'did:plc:troll', 'handle' => 'troll.bsky.social'])]);
 
     Livewire::withQueryParams(['tab' => (string) $work->id])->test('pages::settings')
-        ->set('followAccount', '@alice.bsky.social')
+        ->set('followHandle', '@alice.bsky.social')
         ->call('followAccount')
         ->assertHasNoErrors()
-        ->assertSet('followAccount', '')
+        ->assertSet('followHandle', '')
         ->assertSee('Alice')
         ->assertSee('@alice.bsky.social')
         ->set('tab', 'blocked')
-        ->set('blockAccount', 'https://bsky.app/profile/troll.bsky.social')
+        ->set('blockHandle', 'https://bsky.app/profile/troll.bsky.social')
         ->call('blockAccount')
         ->assertSee('troll.bsky.social');
 
@@ -207,9 +207,9 @@ it('explains why an account could not be added', function (?Closure $fake, strin
     $fake instanceof Closure ? $fake() : Http::fake();
 
     Livewire::test('pages::settings')
-        ->set('followAccount', $input)
+        ->set('followHandle', $input)
         ->call('followAccount')
-        ->assertHasErrors(['followAccount' => $message]);
+        ->assertHasErrors(['followHandle' => $message]);
 
     expect(AccountFilter::query()->count())->toBe(0);
 })->with([
@@ -230,16 +230,16 @@ it('rejects duplicate account follows, duplicate blocks and follows of blocked a
         ->push(['did' => 'did:plc:troll', 'displayName' => 'Troll'])]);
 
     Livewire::test('pages::settings')
-        ->set('followAccount', 'alice.bsky.social')
+        ->set('followHandle', 'alice.bsky.social')
         ->call('followAccount')
-        ->assertHasErrors(['followAccount' => 'Alice is already followed in Main.'])
-        ->set('followAccount', 'troll.bsky.social')
+        ->assertHasErrors(['followHandle' => 'Alice is already followed in Main.'])
+        ->set('followHandle', 'troll.bsky.social')
         ->call('followAccount')
-        ->assertHasErrors(['followAccount' => 'Troll is blocked everywhere. Unblock them on the Blocked tab first.'])
+        ->assertHasErrors(['followHandle' => 'Troll is blocked everywhere. Unblock them on the Blocked tab first.'])
         ->set('tab', 'blocked')
-        ->set('blockAccount', 'troll.bsky.social')
+        ->set('blockHandle', 'troll.bsky.social')
         ->call('blockAccount')
-        ->assertHasErrors(['blockAccount' => 'Troll is already blocked.']);
+        ->assertHasErrors(['blockHandle' => 'Troll is already blocked.']);
 
     expect(AccountFilter::query()->count())->toBe(2);
 });
@@ -277,4 +277,15 @@ it('shows the status of the last run', function (): void {
 });
 it('explains when nothing has run yet', function (): void {
     Livewire::test('pages::settings')->assertSee('No refresh has run yet');
+});
+
+it('gives form inputs and actions different names so the browser can call the action', function (): void {
+    $component = Livewire::test('pages::settings')->instance();
+    $reflection = new ReflectionObject($component);
+
+    $properties = collect($reflection->getProperties(ReflectionProperty::IS_PUBLIC))
+        ->reject->isStatic()->map->getName();
+    $methods = collect($reflection->getMethods(ReflectionMethod::IS_PUBLIC))->map->getName();
+
+    expect($properties->intersect($methods)->values()->all())->toBe([]);
 });
